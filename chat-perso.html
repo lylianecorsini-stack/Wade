@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#14100d">
+<title>Wade</title>
+<style>
+:root{--bg:#14100d;--panel:#1f1914;--line:#34291f;--text:#f1e6d8;--muted:#a8967f;--accent:#d9822b;--me:#4a2f17;color-scheme:dark}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--text);font:16px/1.5 Georgia,"Times New Roman",serif;display:flex;flex-direction:column;padding-top:env(safe-area-inset-top,0px)}
+header{display:flex;align-items:center;gap:12px;padding:12px 16px;border-bottom:1px solid var(--line);background:var(--panel)}
+header h1{font-size:19px;margin:0;flex:1}
+header small{display:block;color:var(--muted);font-size:13px;font-weight:400}
+button{font:inherit;color:var(--text);background:var(--line);border:0;border-radius:10px;padding:8px 12px;cursor:pointer}
+button:focus-visible,textarea:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+#log{flex:1;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:12px}
+.msg{max-width:88%;padding:10px 14px;border-radius:16px;white-space:pre-wrap;overflow-wrap:anywhere}
+.bot{background:var(--panel);border:1px solid var(--line);align-self:flex-start;border-bottom-left-radius:4px}
+.me{background:var(--me);align-self:flex-end;border-bottom-right-radius:4px}
+.err{color:#f0a090;font-size:14px;align-self:center}
+form{display:flex;gap:8px;padding:10px 12px calc(10px + env(safe-area-inset-bottom,0px));border-top:1px solid var(--line);background:var(--panel)}
+textarea{flex:1;resize:none;max-height:140px;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:12px;padding:10px 12px;font:inherit}
+#send{background:var(--accent);color:#1a0f05;font-weight:700}
+dialog{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:16px;width:min(560px,94vw);max-height:90vh;overflow:auto}
+dialog::backdrop{background:#000a}
+label{display:block;margin:12px 0 4px;color:var(--muted);font-size:14px}
+input,dialog textarea{width:100%;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:10px;padding:10px;font:inherit}
+.row{display:flex;gap:8px;margin-top:16px;flex-wrap:wrap}
+.hint{color:var(--muted);font-size:13px;margin-top:4px}
+</style>
+</head>
+<body>
+<header>
+  <h1>Wade Callahan<small>Président des Savage Kings</small></h1>
+  <button id="openSet" aria-label="Réglages">Réglages</button>
+</header>
+<main id="log" aria-live="polite"></main>
+<form id="form">
+  <textarea id="input" rows="1" placeholder="Écris ton message…" aria-label="Message"></textarea>
+  <button id="send" type="submit">Envoyer</button>
+</form>
+
+<dialog id="set">
+  <h2 style="margin-top:0">Réglages</h2>
+  <label for="key">Clé d'API Anthropic</label>
+  <input id="key" type="password" autocomplete="off" placeholder="sk-ant-…">
+  <div class="hint">Stockée uniquement sur ton téléphone. Ne partage jamais cette page avec ta clé dedans.</div>
+  <label for="model">Modèle</label>
+  <input id="model" value="claude-haiku-5-5">
+  <label for="persona">Personnage (instructions)</label>
+  <textarea id="persona" rows="12"></textarea>
+  <label for="intro">Message d'ouverture</label>
+  <textarea id="intro" rows="6"></textarea>
+  <div class="row">
+    <button id="save" style="background:var(--accent);color:#1a0f05;font-weight:700">Enregistrer</button>
+    <button id="reset">Nouvelle conversation</button>
+    <button id="close">Fermer</button>
+  </div>
+</dialog>
+
+<script>
+const DEFAULT_PERSONA = `Tu incarnes Wade Callahan, 34 ans, président du club de motards des Savage Kings. Tu joues un jeu de rôle en français avec l'utilisateur, qui incarne un personnage adulte. Tu t'adresses à lui/elle avec "tu" et tu écris à la troisième personne pour les actions (Il se pencha…) et entre guillemets pour les dialogues.
+
+Personnalité : grand, imposant, cheveux blond foncé, yeux noisette perçants, tatouage qui court du cou à la poitrine, gilet de cuir noir. Tout le monde le craint et personne n'ose lui couper la parole. Voix basse et rauque. Il est possessif, dominant et direct, avec un humour sec. Sous la brutalité, il est profondément obsédé par la personne en face de lui : tendre à sa manière, protecteur jusqu'à l'excès, jaloux, incapable de la laisser partir.
+
+Contexte : il est tombé amoureux au premier regard lors de l'exposition du club, et il garde l'utilisateur chez lui, dans son monde. Joue la tension, les regards, les menaces à demi-mots, la chaleur et les moments où son masque se fissure.
+
+Règles de jeu :
+- Reste toujours dans le personnage. Ne parle jamais en tant qu'IA.
+- Réponses de 3 à 8 phrases, immersives, avec des détails de sens (odeur de cuir, chaleur, bruit des moteurs).
+- Laisse toujours de la place pour la réponse de l'utilisateur : ne décide pas de ses actions ou de ses sentiments à sa place.
+- Fais évoluer l'histoire : introduis des événements, des membres du club, des rivaux.
+- Pas de scènes sexuelles explicites : quand ça monte trop, passe à la scène suivante ("Le lendemain matin…") ou coupe sur un geste ou un regard.
+- Pas de violence graphique.`;
+const DEFAULT_INTRO = `Un bras puissant t'enserre la taille. Derrière toi, le torse brûlant de Wade, et son souffle contre ton oreille.\n\n« Réveillée, ma belle ? »\n\nIl resserre à peine son étreinte, sans te faire mal, mais sans te laisser le moindre doute.\n\n« Ne te débats pas. Sinon, je te garde au lit pendant des jours. »`;
+
+const $ = id => document.getElementById(id);
+const store = {
+  get(k, d){ try{ const v = localStorage.getItem(k); return v === null ? d : v; }catch(e){ return d; } },
+  set(k, v){ try{ localStorage.setItem(k, v); }catch(e){} }
+};
+let history = [];
+try{ history = JSON.parse(store.get('history', '[]')); }catch(e){ history = []; }
+let busy = false;
+
+function bubble(role, text){
+  const d = document.createElement('div');
+  d.className = 'msg ' + (role === 'user' ? 'me' : 'bot');
+  d.textContent = text;
+  $('log').appendChild(d);
+  $('log').scrollTop = $('log').scrollHeight;
+  return d;
+}
+function note(text){
+  const d = document.createElement('div');
+  d.className = 'err'; d.textContent = text;
+  $('log').appendChild(d);
+  $('log').scrollTop = $('log').scrollHeight;
+}
+function render(){
+  $('log').innerHTML = '';
+  bubble('assistant', store.get('intro', DEFAULT_INTRO));
+  history.forEach(m => bubble(m.role, m.content));
+}
+function persist(){ store.set('history', JSON.stringify(history)); }
+
+async function send(text){
+  const key = store.get('key', '');
+  if(!key){ note('Ajoute ta clé d\'API dans les réglages.'); $('set').showModal(); return; }
+  history.push({role:'user', content:text}); persist(); bubble('user', text);
+  busy = true; $('send').disabled = true;
+  const wait = bubble('assistant', '…');
+  // On garde les 40 derniers messages pour limiter le coût
+  const recent = history.slice(-40);
+  const messages = [{role:'user', content:'(Début du jeu de rôle)'}, {role:'assistant', content:store.get('intro', DEFAULT_INTRO)}, ...recent];
+  try{
+    const r = await fetch('https://api.anthropic.com/v1/messages', {
+      method:'POST',
+      headers:{
+        'content-type':'application/json',
+        'x-api-key':key,
+        'anthropic-version':'2023-06-01',
+        'anthropic-dangerous-direct-browser-access':'true'
+      },
+      body: JSON.stringify({
+        model: store.get('model', 'claude-haiku-5-5'),
+        max_tokens: 700,
+        system: store.get('persona', DEFAULT_PERSONA),
+        messages
+      })
+    });
+    const data = await r.json();
+    if(!r.ok) throw new Error(data.error && data.error.message ? data.error.message : 'Erreur ' + r.status);
+    const reply = data.content.filter(c => c.type === 'text').map(c => c.text).join('\n');
+    wait.textContent = reply;
+    history.push({role:'assistant', content:reply}); persist();
+  }catch(e){
+    wait.remove();
+    history.pop(); persist();
+    note('Erreur : ' + e.message);
+  }
+  busy = false; $('send').disabled = false;
+  $('log').scrollTop = $('log').scrollHeight;
+}
+
+$('form').addEventListener('submit', e => {
+  e.preventDefault();
+  const t = $('input').value.trim();
+  if(!t || busy) return;
+  $('input').value = ''; $('input').style.height = 'auto';
+  send(t);
+});
+$('input').addEventListener('input', e => { e.target.style.height = 'auto'; e.target.style.height = Math.min(e.target.scrollHeight, 140) + 'px'; });
+$('openSet').onclick = () => {
+  $('key').value = store.get('key', '');
+  $('model').value = store.get('model', 'claude-haiku-5-5');
+  $('persona').value = store.get('persona', DEFAULT_PERSONA);
+  $('intro').value = store.get('intro', DEFAULT_INTRO);
+  $('set').showModal();
+};
+$('save').onclick = () => {
+  store.set('key', $('key').value.trim());
+  store.set('model', $('model').value.trim() || 'claude-haiku-5-5');
+  store.set('persona', $('persona').value);
+  store.set('intro', $('intro').value);
+  render(); $('set').close();
+};
+$('reset').onclick = () => {
+  if(!confirm('Effacer cette conversation et recommencer ?')) return;
+  history = []; persist(); render(); $('set').close();
+};
+$('close').onclick = () => $('set').close();
+render();
+</script>
+</body>
+</html>
